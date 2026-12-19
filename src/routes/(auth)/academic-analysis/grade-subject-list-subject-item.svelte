@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { cutePercent, safeDivision } from "$lib";
 	import Button from "$lib/components/button.svelte";
-	import type { Weblab } from "$lib/server/weblab-parsers/types";
+	import type { AcademicAnalysis } from "$lib/academic-analysis";
 	import { slide } from "svelte/transition";
 
-	let { subject }: { subject: Weblab.AcademicAnalysis.SemesterSubject } = $props();
+	let { subject }: { subject: AcademicAnalysis.SemesterSubject } = $props();
 
 	let expanded = $state(false);
 </script>

@@ -1,6 +1,5 @@
 import { getRequestEvent, query } from "$app/server";
-import { ApiEndPoints } from "$lib/generated/api-endpoints";
-import type { assignment } from "$lib/generated/models";
+import { ETLAB_V1_ENDPOINTS, type etlabV1 } from "$lib/etlab-v1";
 import { L1_CACHE_ARGS } from "$lib/server";
 import { makeSessionBoundProxy, parseAssignmentsResponse } from "$lib/server/etlab";
 import { error } from "@sveltejs/kit";
@@ -20,15 +19,16 @@ export const getDueAssignments = query(
 		const sessionUser = event.locals.sessionUser;
 		const etproxy = makeSessionBoundProxy(sessionUser);
 
-		const assignments = await etproxy<assignment.AssignmentResponse>(
+		const semId = sessionUser.account.semesterId;
+		const endpoint =
+			semId > 0
+				? `${ETLAB_V1_ENDPOINTS.ASSIGNMENTS}?sem_id=${encodeURIComponent(semId)}`
+				: ETLAB_V1_ENDPOINTS.ASSIGNMENTS;
+
+		const assignments = await etproxy<etlabV1.AssignmentsResponse>(
 			{
-				method: "POST",
-				endpoint: ApiEndPoints.ASSIGNMENT_URL,
-				body: {
-					filter: "",
-					sem_id: "",
-					sort: ""
-				} satisfies assignment.AssignmentRequest
+				method: "GET",
+				endpoint
 			},
 			{ readL1Cached: args._l1 }
 		);

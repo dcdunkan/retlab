@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Weblab } from "$lib/server/weblab-parsers/types";
+	import type { AcademicAnalysis } from "$lib/academic-analysis";
 	import {
 		type ChartState,
 		defaultChartPadding,
@@ -15,7 +15,7 @@
 	let {
 		academicAnalysis
 	}: {
-		academicAnalysis: Weblab.AcademicAnalysis.Semester[];
+		academicAnalysis: AcademicAnalysis.Semester[];
 	} = $props();
 
 	const GRADES = ["S", "A+", "A", "B+", "B", "C+", "C", "D", "P"];
@@ -31,7 +31,7 @@
 	);
 
 	type GradeEntry = { semester: string; cgpa: number; sgpa: number };
-	function getGradeStats(semesters: Weblab.AcademicAnalysis.Semester[]) {
+	function getGradeStats(semesters: AcademicAnalysis.Semester[]) {
 		const gradeCount: Record<string, number> = {};
 		let minGradeCount = 10,
 			maxGradeCount = 0; /// todo: true for all colleges? no right?
@@ -45,10 +45,12 @@
 			maxTotalAttendance = 0;
 
 		for (const semester of semesters) {
-			if (semester.cgpa < minCgpa) minCgpa = semester.cgpa;
-			if (semester.sgpa < minSgpa) minSgpa = semester.sgpa;
-			if (semester.cgpa > maxCgpa) maxCgpa = semester.cgpa;
-			if (semester.sgpa > maxSgpa) maxSgpa = semester.sgpa;
+			if (semester.sgpa > 0) {
+				if (semester.cgpa < minCgpa) minCgpa = semester.cgpa;
+				if (semester.sgpa < minSgpa) minSgpa = semester.sgpa;
+				if (semester.cgpa > maxCgpa) maxCgpa = semester.cgpa;
+				if (semester.sgpa > maxSgpa) maxSgpa = semester.sgpa;
+			}
 
 			const attendancePercent = cutePercent(
 				safeDivision(semester.totalAttendance.attended, semester.totalAttendance.classes) * 100
@@ -57,6 +59,7 @@
 			if (maxTotalAttendance < attendancePercent) maxTotalAttendance = attendancePercent;
 
 			for (const subject of semester.subjects) {
+				if (!subject.grade || subject.grade.trim() === "") continue;
 				const newCount = (gradeCount[subject.grade] ?? 0) + 1;
 				if (newCount < minGradeCount) {
 					minGradeCount = newCount;
@@ -92,8 +95,11 @@
 	}
 	let showGradeSubjectList = $state(false);
 	let selectedGrade = $state<string>();
-	let selectedGradeSubjects = $state<Weblab.AcademicAnalysis.Semester[]>([]);
+	let selectedGradeSubjects = $state<AcademicAnalysis.Semester[]>([]);
 
+	let publishedSemesters = $derived(
+		academicAnalysis.filter((semester) => semester.sgpa > 0)
+	);
 	let gradeStats = $derived(getGradeStats(academicAnalysis));
 
 	let perfChartContext = $state<ChartState>();
@@ -150,7 +156,7 @@
 
 		<LineChart
 			bind:context={perfChartContext}
-			data={academicAnalysis.map(({ semester, sgpa, cgpa }) => ({
+			data={publishedSemesters.map(({ semester, sgpa, cgpa }) => ({
 				semester,
 				sgpa,
 				cgpa

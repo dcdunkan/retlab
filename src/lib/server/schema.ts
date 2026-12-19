@@ -3,7 +3,6 @@ import { createId } from "@paralleldrive/cuid2";
 import { relations, sql } from "drizzle-orm";
 import {
 	boolean,
-	check,
 	foreignKey,
 	integer,
 	jsonb,
@@ -148,55 +147,6 @@ export type NotificationServerSettings = typeof notificationServerSettings.$infe
 export const notificationSettingsRelations = relations(notificationServerSettings, (r) => ({
 	account: r.one(accounts, {
 		fields: [notificationServerSettings.collegeId, notificationServerSettings.accountUsername],
-		references: [accounts.collegeId, accounts.username]
-	})
-}));
-
-export const webSessions = pgTable(
-	"web_sessions",
-	{
-		id: text("web_sessions_id")
-			.primaryKey()
-			.notNull()
-			.$defaultFn(() => createId()),
-
-		accountUsername: text("account_username").notNull(),
-		collegeId: integer("college_id").notNull(),
-
-		cookieString: text("cookie_string").notNull(),
-		requestsMade: integer("requests_made").default(0).notNull(),
-
-		requestedAt: timestamp("requested_at", { withTimezone: true, mode: "date" }).notNull(),
-		lastUsedAt: timestamp("last_used_at", { withTimezone: true, mode: "date" }).notNull(),
-
-		loggedInAt: timestamp("logged_in_at", { withTimezone: true, mode: "date" })
-			.defaultNow()
-			.notNull(),
-		expiresAt: timestamp("expired_at", { withTimezone: true, mode: "date" }).notNull(),
-
-		revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
-		revokedReason: text("revoked_reason")
-	},
-	(table) => [
-		foreignKey({
-			columns: [table.collegeId, table.accountUsername],
-			foreignColumns: [accounts.collegeId, accounts.username],
-			name: "web_sessions_college_id_account_username_fkey"
-		})
-			.onUpdate("cascade")
-			.onDelete("cascade"),
-		check(
-			"web_sessions_revoke_must_have_timestamp_and_reason",
-			sql`${table.revokedReason} IS NULL OR ${table.revokedAt} IS NOT NULL`
-		)
-	]
-);
-
-export type WebSession = typeof webSessions.$inferSelect;
-
-export const webSessionsRelations = relations(webSessions, (r) => ({
-	account: r.one(accounts, {
-		fields: [webSessions.collegeId, webSessions.accountUsername],
 		references: [accounts.collegeId, accounts.username]
 	})
 }));

@@ -6,7 +6,7 @@ import {
 	parseServerDateString,
 	PROXY_RESPONSE_CACHE_STATUS
 } from "$lib";
-import type { assignment } from "$lib/generated/models";
+import type { etlabV1 } from "$lib/etlab-v1";
 import type { ResponseCacheStatus } from "$lib/types";
 import { waitUntil } from "@vercel/functions";
 import { eq } from "drizzle-orm";
@@ -38,37 +38,93 @@ export type ParsedAssignmentResponse = {
 	url: string;
 }[];
 
+function resolveAssetUrl(rawUrl: string | undefined, origin: string): string {
+	if (!rawUrl || rawUrl.trim() === "") return "";
+	try {
+		return new URL(rawUrl, origin).toString();
+	} catch {
+		return rawUrl;
+	}
+}
+
 export function parseAssignmentsResponse(
-	response: assignment.AssignmentResponse,
+	response: etlabV1.AssignmentsResponse,
 	collegeBaseUrlOrigin: string
 ): ParsedAssignmentResponse {
-	return response.assignments.map((assignment) => {
-		// console.log(assignment.subject, assignment.title, assignment.uploaded_file);
-		// const hasUploaded =
-		// 	assignment.uploaded_file !== "" && assignment.uploaded_file !== collegeBaseUrlOrigin;
-		const hasUploaded =
-			!!assignment.uploaded_file &&
-			new URL(assignment.uploaded_file, collegeBaseUrlOrigin).pathname.replace(/\/$/, "") !== "";
-		const isDue = assignment.can_submit && (!assignment.upload || !hasUploaded);
+	const items = Array.isArray(response)
+		? response
+		: (response.assignments ?? response.data ?? []);
 
-		// const issueDate = parseServerDateString(assignment.issue_date);
-		// const lastDate = parseServerDateString(assignment.last_date);
+	return items.map((assignment) => {
+		const rawUploaded = assignment.uploaded_file ?? "";
+		const uploadedFile = resolveAssetUrl(rawUploaded, collegeBaseUrlOrigin);
+		const url = resolveAssetUrl(assignment.url, collegeBaseUrlOrigin);
+
+		const statusLower = String(assignment.status ?? "")
+			.trim()
+			.toLowerCase();
+		const hasUploaded =
+			(rawUploaded.trim() !== "" &&
+				new URL(rawUploaded, collegeBaseUrlOrigin).pathname.replace(/\/$/, "") !== "") ||
+			statusLower === "submitted";
+		const isDue = !!assignment.can_submit && (!assignment.upload || !hasUploaded);
+
+		const issueDateStr = assignment.issue_date ?? "";
+		const lastDateStr = assignment.last_date ?? "";
 
 		return {
-			...assignment,
-			// todo: parse subject to code & name
+			id: String(assignment.id),
+			subject: assignment.subject ?? "",
+			title: assignment.title ?? "",
+			details: assignment.details ?? "",
+			issue_date: issueDateStr,
+			last_date: lastDateStr,
+			semester: assignment.semester ?? "",
+			status: assignment.status ?? "",
+			can_download: assignment.can_download,
+			can_submit: assignment.can_submit,
+			upload: assignment.upload,
+			uploaded_file: uploadedFile,
+			url,
 			_parsed: {
-				issue_date: parseServerDateString(assignment.issue_date),
-				last_date: parseServerDateString(assignment.last_date),
+				issue_date: issueDateStr ? parseServerDateString(issueDateStr) : new Date(NaN),
+				last_date: lastDateStr ? parseServerDateString(lastDateStr) : new Date(NaN),
 				has_uploaded: hasUploaded,
-				is_due: !!isDue
+				is_due: isDue
 			}
 		};
 	});
 }
 
-const FRESH_CACHE_EXPIRY_IN_S = 30;
+const FRESH_CACHE_EXPIRY_IN_S = 60;
 const STALE_CACHE_EXPIRY = 14 * DAY;
+
+const memoryL1Cache = new Map<string, { data: unknown; fetchedAt: number; expiresAt: number }>();
+
+async function readL1Cache<T>(cacheKey: string, now: number): Promise<{ data: T; fetchedAt: number } | null> {
+	if (redis) {
+		return await redis.get<{ data: T; fetchedAt: number }>(`pc:${cacheKey}`);
+	}
+	const entry = memoryL1Cache.get(cacheKey);
+	if (!entry) return null;
+	if (entry.expiresAt <= now) {
+		memoryL1Cache.delete(cacheKey);
+		return null;
+	}
+	return { data: entry.data as T, fetchedAt: entry.fetchedAt };
+}
+
+async function writeL1Cache(cacheKey: string, data: unknown, fetchedAt: number, ttlSeconds: number) {
+	if (redis) {
+		await redis.set(`pc:${cacheKey}`, { data, fetchedAt }, { ex: ttlSeconds });
+		return;
+	}
+	if (memoryL1Cache.size > 500) {
+		const oldestKey = memoryL1Cache.keys().next().value;
+		if (oldestKey) memoryL1Cache.delete(oldestKey);
+	}
+	memoryL1Cache.set(cacheKey, { data, fetchedAt, expiresAt: fetchedAt + ttlSeconds * 1000 });
+}
 
 type ProxySuccess<T> = {
 	ok: true;
@@ -157,8 +213,8 @@ export async function proxyEtRequest<T>(
 		})
 	);
 
-	if (opts.readL1Cached && redis) {
-		const cached = await redis.get<{ data: T; fetchedAt: number }>(`pc:${cacheKey}`);
+	if (opts.readL1Cached) {
+		const cached = await readL1Cache<T>(cacheKey, now);
 		if (cached != null) {
 			return {
 				ok: true,
@@ -223,11 +279,12 @@ export async function proxyEtRequest<T>(
 
 	if (response.ok && parsedJson != null) {
 		// store in both caches and then return the result
-		if (opts.writeL1Cache && redis) {
-			await redis.set(
-				`pc:${cacheKey}`,
-				{ data: parsedJson, fetchedAt: now },
-				{ ex: opts.L1ExpiryInSeconds ?? FRESH_CACHE_EXPIRY_IN_S }
+		if (opts.writeL1Cache) {
+			await writeL1Cache(
+				cacheKey,
+				parsedJson,
+				now,
+				opts.L1ExpiryInSeconds ?? FRESH_CACHE_EXPIRY_IN_S
 			);
 		}
 

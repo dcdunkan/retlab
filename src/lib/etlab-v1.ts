@@ -12,6 +12,10 @@ export const ETLAB_V1_ENDPOINTS = {
 	EVALUATIONS: "evaluations",
 	RESULTS: "results",
 	RESULT_INTERNAL: "resultinternal",
+	ASSIGNMENTS: "assignments",
+	UPLOAD_ASSIGNMENT: (id: string | number) => `uploadassignment/${encodeURIComponent(String(id))}`,
+	DELETE_ASSIGNMENT: "deleteassignment",
+	ACADEMIC_ANALYSIS: "academicanalysis",
 	SURVEYS: "surveys"
 } as const;
 
@@ -205,14 +209,113 @@ export namespace etlabV1 {
 		status?: string;
 	};
 
+	export type ResultAssignmentItem = {
+		subject: string;
+		name: string;
+		max_mark?: string | number;
+		obtained_mark?: string | number;
+		status?: string;
+	};
+
 	export type ResultsResponse = {
 		login?: boolean;
 		error?: string;
-		assignments?: unknown[];
+		assignments?: ResultAssignmentItem[];
 		module_tests?: ResultModuleTestItem[];
 		internals?: ResultInternalItem[];
 		self_studies?: unknown[];
 		self_study_label?: string;
+	};
+
+	export type AssignmentItem = {
+		id: number | string;
+		subject: string;
+		title: string;
+		details?: string;
+		issue_date?: string;
+		last_date?: string;
+		semester?: string;
+		status?: string;
+		can_download?: boolean;
+		can_submit?: boolean;
+		upload?: boolean;
+		can_delete_submission?: boolean;
+		submission_mode?: string;
+		submission_kinds?: string[];
+		url?: string;
+		uploaded_file?: string;
+	};
+
+	export type AssignmentsResponse =
+		| AssignmentItem[]
+		| {
+				login?: boolean;
+				error?: string;
+				assignments?: AssignmentItem[];
+				data?: AssignmentItem[];
+		  };
+
+	export type AcademicAnalysisSeriesExam = {
+		exam_name?: string;
+		exam_id?: number;
+		mark?: number;
+		maximum_mark?: number;
+		class_avg?: number;
+		rank?: number;
+		date?: string;
+		is_absent?: number;
+	};
+
+	export type AcademicAnalysisSubject = {
+		subject_name?: string;
+		subject_full_name?: string;
+		code?: string;
+		subject_type?: string;
+		slot?: string;
+		attendance?: {
+			present?: number;
+			total?: number;
+			percent?: number;
+		};
+		internal_mark?: number;
+		university_mark?: number;
+		grade?: string;
+		is_passed?: number;
+		result?: string;
+		credit?: number;
+		gpa?: number;
+		attempts?: number;
+		series_exams?: AcademicAnalysisSeriesExam[];
+	};
+
+	export type AcademicAnalysisSemester = {
+		position?: number;
+		semester?: string;
+		sgpa?: number;
+		gpa?: number;
+		credit?: number;
+		is_passed?: number;
+		result?: string;
+		attendance?: {
+			present?: number;
+			total?: number;
+			percent?: number;
+		};
+		cumulative_cgpa?: number;
+		cumulative_credit?: number;
+		total_backlogs?: number;
+		subjects?: AcademicAnalysisSubject[];
+	};
+
+	export type AcademicAnalysisResponse = {
+		login?: boolean;
+		error?: string;
+		name?: string;
+		cgpa?: number;
+		earned_credit?: number;
+		total_credit?: number;
+		total_backlogs?: number;
+		semesters?: AcademicAnalysisSemester[];
 	};
 
 	export type SeriesExamItem = {

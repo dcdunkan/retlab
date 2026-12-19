@@ -123,6 +123,16 @@ export const idb = createResolvableState<{
 	}>;
 }>();
 
+let resolveIdbReady: (() => void) | null = null;
+const idbReady = new Promise<void>((resolve) => {
+	resolveIdbReady = resolve;
+});
+
+export function markIdbReady() {
+	resolveIdbReady?.();
+	resolveIdbReady = null;
+}
+
 function createResolvableState<T>() {
 	let value = $state<T>();
 	let resolved = $state(false);
@@ -215,6 +225,10 @@ export function cachedGracefulRemoteQuery<I, O>(
 
 		const now = Date.now();
 		const cacheKey = computeCacheKey(cacheUser, JSON.stringify(input));
+
+		if (!idb.resolved && typeof window !== "undefined") {
+			await Promise.race([idbReady, new Promise<void>((r) => setTimeout(r, 1500))]);
+		}
 
 		if (!skipCacheRead && idb.resolved) {
 			const cached = await idb.value.etlabResponseCache.get(cacheKey);

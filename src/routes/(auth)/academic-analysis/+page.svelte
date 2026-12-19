@@ -6,14 +6,11 @@
 	import { cachedGracefulRemoteQuery, getClientSessionUser } from "../states.svelte";
 	import AcademicAnalysisCharts from "./academic-analysis-charts.svelte";
 	import * as remotes from "./academic-analysis.remote";
-	import WebAccessGuardian from "./web-access-guardian.svelte";
-
-	let isGuardianOpen = $state(false);
 
 	const sessionUser = getClientSessionUser();
 
 	const academicAnalysis = cachedGracefulRemoteQuery(
-		{ name: "academicAnalysis-e", version: 1 },
+		{ name: "academicAnalysis-v1", version: 1 },
 		remotes.getAcademicAnalysis
 	);
 
@@ -21,15 +18,11 @@
 		await academicAnalysis.load(sessionUser);
 
 		if (academicAnalysis.data == null) {
-			// todo: make this one better
 			if (isHttpError(academicAnalysis.error)) {
 				toast.error(academicAnalysis.error.body.message);
-				if (academicAnalysis.error.body.code === "WebAccess:NO_ACTIVE_SESSION") {
-					isGuardianOpen = true;
-				}
 			} else {
 				console.log(academicAnalysis.error);
-				toast.error("Something went wrong!");
+				toast.error("Failed to load academic analysis");
 			}
 		}
 	}
@@ -43,25 +36,16 @@
 	<title>Academic Analysis / Retlab</title>
 </svelte:head>
 
-{#if !academicAnalysis.loading && academicAnalysis.data == null}
-	<WebAccessGuardian
-		open={isGuardianOpen}
-		onClose={async () => {
-			await loadAcademicAnalysis();
-		}}
-	/>
-{/if}
-
 <box.Warning>Work in progress!</box.Warning>
 
 {#if academicAnalysis.loading}
-	<box.Loading>Spawning web-access guardian...</box.Loading>
+	<box.Loading>Loading academic analysis...</box.Loading>
 {:else if academicAnalysis.data != null}
 	<AcademicAnalysisCharts academicAnalysis={academicAnalysis.data} />
 {:else}
 	<box.Error>
 		{isHttpError(academicAnalysis.error)
 			? academicAnalysis.error.body.message
-			: "Something went wrong!"}
+			: "Failed to load academic analysis"}
 	</box.Error>
 {/if}

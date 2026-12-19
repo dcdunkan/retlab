@@ -9,6 +9,7 @@
 
 	import { default as Box, default as box } from "$lib/components/box";
 	import Button from "$lib/components/button.svelte";
+	import { isHttpError } from "@sveltejs/kit";
 	import { onMount } from "svelte";
 	import { useSound } from "$lib/use-sound";
 	import { MediaQuery } from "svelte/reactivity";
@@ -114,7 +115,11 @@
 			{/each}
 		</div>
 	{:else if assignmentsData.error}
-		<Box.Error>Something went wrong</Box.Error>
+		<Box.Error>
+			{isHttpError(assignmentsData.error)
+				? assignmentsData.error.body.message
+				: "Failed to load assignments"}
+		</Box.Error>
 	{/if}
 </div>
 

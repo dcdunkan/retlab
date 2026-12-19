@@ -26,8 +26,6 @@
 	import AssignmentCard from "../assignment-card.svelte";
 	import { cachedGracefulRemoteQuery, getClientSessionUser } from "../states.svelte";
 	import * as remotes from "./assignments.remote";
-	import { slide } from "svelte/transition";
-	import Timestamp from "$lib/components/timestamp.svelte";
 	import box from "$lib/components/box";
 
 	let { data } = $props();
@@ -68,13 +66,23 @@
 		return a._parsed.has_uploaded ? "submitted" : "closed"; // closed = no online submission, may be offline
 	}
 
+	function normalizeSubjectName(raw: string): string {
+		const sepIndex = raw.indexOf(" - ");
+		return (sepIndex === -1 ? raw : raw.slice(sepIndex + 3)).trim().toLowerCase();
+	}
+
 	const assignments = $derived.by<ParsedAssignmentWithResults[] | undefined>(() => {
 		return assignmentsData.data != null
 			? assignmentsData.data.map((ass) => {
+					const assSubject = normalizeSubjectName(ass.subject);
+					const assTitle = ass.title.trim().toLowerCase();
 					const result =
 						assignmentResultsData.data != null
 							? assignmentResultsData.data.find(
-									(result) => result.subject === ass.subject && result.name === ass.title
+									(result) =>
+										(result.subject === ass.subject ||
+											normalizeSubjectName(result.subject) === assSubject) &&
+										result.name.trim().toLowerCase() === assTitle
 								)
 							: undefined;
 
@@ -410,16 +418,6 @@
 			{/snippet}
 		</Select>
 	</div>
-
-	{#if showResults && sessionUser.account.semesterId !== chosenSemester}
-		<div transition:slide>
-			<Box.Warning>
-				Results can only be fetched correctly for the current semester as there is a bug on Etlab's
-				side. Still not fixed even after reported since
-				<Timestamp timestamp={new Date("Dec 29, 2025, 12:00 PM")} />.
-			</Box.Warning>
-		</div>
-	{/if}
 
 	<div class="space-y-6">
 		{#each Object.entries(groupByOptions[groupBy].fn(assignments)) as [groupKey, assignmentGroup] (groupKey)}

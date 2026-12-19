@@ -19,7 +19,6 @@
 	import type { ParsedAssignmentWithResults } from "./assignments/+page.svelte";
 	import { toast } from "svelte-sonner";
 	import { cn } from "$lib/cn-utils";
-	import Input from "$lib/components/input.svelte";
 	import prettyBytes from "pretty-bytes";
 	import { cutePercent, MiB, safeDivision, SECOND } from "$lib";
 	import PdfCompressionDialog from "./pdf-compression-dialog.svelte";
@@ -42,7 +41,6 @@
 	let selectedFile = $state<File>();
 	let selectedFileObjectURL = $state<string>();
 	let isUploading = $state(false);
-	let userPassword = $state("");
 
 	function isSupportedFile(item: DataTransferItem) {
 		if (item.kind !== "file") return false;
@@ -346,22 +344,6 @@
 				app.
 			</p>
 		</div>
-
-		<div class="space-y-2">
-			<div class="font-semibold">Your Etlab account password</div>
-			<Input
-				type="password"
-				class="w-full"
-				autocomplete="current-password"
-				bind:value={userPassword}
-				disabled={isUploading}
-				placeholder="Your Etlab account password"
-			/>
-			<p class="text-sm text-muted-foreground">
-				It utilizes web-access, so it requires your password to create a session, if there isn't
-				one.
-			</p>
-		</div>
 	</div>
 
 	{#snippet footer()}
@@ -387,16 +369,15 @@
 				isUploading = true;
 
 				if (!(selectedFile instanceof File) || selectedFile.size === 0) {
+					isUploading = false;
 					return toast.error("Choose a valid file first!");
 				} else if (selectedFile.size > MAX_FILE_SIZE_LIMIT) {
+					isUploading = false;
 					return toast.error("Too large to upload through Ret!");
-				} else if (userPassword.length === 0) {
-					return toast.error("Enter your Etlab account password!");
 				}
 
 				const form = new FormData();
 				form.set("assignment", assignment.id);
-				form.set("password", userPassword);
 				form.set("file", selectedFile);
 
 				function onUploadProgress(done: number, total: number) {

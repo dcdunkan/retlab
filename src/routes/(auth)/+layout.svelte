@@ -23,6 +23,7 @@
 	import { DEFAULT_SETTINGS } from "./settings/default-settings";
 	import {
 		idb,
+		markIdbReady,
 		notificationServerSettingsState,
 		setClientSessionUser,
 		settingsState
@@ -122,20 +123,24 @@
 		}
 
 		async function loadIdb() {
-			const cacheStorageIdb = await openIdb("cache-storage", 1, [
-				{ name: "et-res-cache", options: { keyPath: "key" } }
-			]);
+			try {
+				const cacheStorageIdb = await openIdb("cache-storage", 1, [
+					{ name: "et-res-cache", options: { keyPath: "key" } }
+				]);
 
-			const etlabResponseCache = new IDBStore<{
-				key: string;
-				data: unknown;
-				timestamp: number;
-			}>(cacheStorageIdb, "et-res-cache");
+				const etlabResponseCache = new IDBStore<{
+					key: string;
+					data: unknown;
+					timestamp: number;
+				}>(cacheStorageIdb, "et-res-cache");
 
-			idb.set({
-				cacheStorageIdb,
-				etlabResponseCache
-			});
+				idb.set({
+					cacheStorageIdb,
+					etlabResponseCache
+				});
+			} finally {
+				markIdbReady();
+			}
 		}
 
 		async function unsubscribeLocalPushSubscriptionIfExpired() {

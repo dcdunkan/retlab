@@ -31,7 +31,7 @@ export const SECOND = 1000,
 export const KiB = 1024,
 	MiB = 1024 * KiB;
 
-export const ETLAB_RESPONSE_FRESH_EXPIRY = 15 * SECOND;
+export const ETLAB_RESPONSE_FRESH_EXPIRY = 60 * SECOND;
 export const ETLAB_RESPONSE_STALE_EXPIRY = 30 * DAY;
 
 export function safeDivision(numerator: number, denominator: number): number {

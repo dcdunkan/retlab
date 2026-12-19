@@ -1,19 +1,10 @@
 import { command, getRequestEvent, query } from "$app/server";
-import { ApiEndPoints } from "$lib/generated/api-endpoints";
-import type { assignment, result } from "$lib/generated/models";
+import { ETLAB_V1_ENDPOINTS, type etlabV1 } from "$lib/etlab-v1";
 import { L1_CACHE_ARGS } from "$lib/server";
-import { WeblabRoutes } from "$lib/server/constants";
 import { makeSessionBoundProxy, parseAssignmentsResponse } from "$lib/server/etlab";
-import {
-	acquireNewWebSession,
-	addRequestsMade,
-	findActiveWebSession
-} from "$lib/server/web-access";
 import { error } from "@sveltejs/kit";
-import { waitUntil } from "@vercel/functions";
 import z from "zod";
 
-// todo: merge this with ../dashboard.remote.ts::getDueAssignments()
 export const getAssignments = query(
 	z.object({
 		semester_id: z.number(),
@@ -27,15 +18,15 @@ export const getAssignments = query(
 		const sessionUser = event.locals.sessionUser;
 		const etproxy = makeSessionBoundProxy(sessionUser);
 
-		const assignments = await etproxy<assignment.AssignmentResponse>(
+		const endpoint =
+			args.semester_id > 0
+				? `${ETLAB_V1_ENDPOINTS.ASSIGNMENTS}?sem_id=${encodeURIComponent(args.semester_id)}`
+				: ETLAB_V1_ENDPOINTS.ASSIGNMENTS;
+
+		const assignments = await etproxy<etlabV1.AssignmentsResponse>(
 			{
-				endpoint: ApiEndPoints.ASSIGNMENT_URL,
-				method: "POST",
-				body: {
-					filter: "",
-					sem_id: args.semester_id.toString(),
-					sort: ""
-				} satisfies assignment.AssignmentRequest
+				endpoint,
+				method: "GET"
 			},
 			{ readL1Cached: args._l1 }
 		);
@@ -61,95 +52,57 @@ export const getAssignmentResults = query(
 		const sessionUser = event.locals.sessionUser;
 		const etproxy = makeSessionBoundProxy(sessionUser);
 
-		const assignmentResults = await etproxy<result.ResultAssignment[]>({
-			endpoint: ApiEndPoints.RESULT_ASSIGNMENT_URL,
-			method: "POST",
-			body: {
-				// todo: no types? need to improve retlab-generate
-				sem_id: arg.semester_id.toString() // not working as of 26/12/2025, 03/10/2026
-			}
+		const endpoint =
+			arg.semester_id > 0
+				? `${ETLAB_V1_ENDPOINTS.RESULTS}?sem_id=${encodeURIComponent(arg.semester_id)}`
+				: ETLAB_V1_ENDPOINTS.RESULTS;
+
+		const resultsReq = await etproxy<etlabV1.ResultsResponse>({
+			endpoint,
+			method: "GET"
 		});
 
-		if (!assignmentResults.ok) {
-			return error(assignmentResults.statusCode, assignmentResults.message);
+		if (!resultsReq.ok) {
+			return error(resultsReq.statusCode, resultsReq.message);
 		}
 
-		return assignmentResults.data; // todo: handle cache state in frontend
+		const items = Array.isArray(resultsReq.data.assignments) ? resultsReq.data.assignments : [];
+
+		return items.map((item) => ({
+			subject: item.subject ?? "",
+			name: item.name ?? "",
+			max_mark: item.max_mark != null ? String(item.max_mark) : "",
+			obtained_mark: item.obtained_mark != null ? String(item.obtained_mark) : "",
+			status: item.status ?? ""
+		}));
 	}
 );
 
 export const deleteAssignment = command(
 	z.object({
-		assignmentId: z.string().nonempty().max(256),
-		password: z.string().nonempty().max(256)
+		assignmentId: z.string().nonempty().max(256)
 	}),
 	async (args) => {
 		const event = getRequestEvent();
 		if (event.locals.sessionUser == null) return error(401, "Unauthorized");
 
 		const sessionUser = event.locals.sessionUser;
+		const etproxy = makeSessionBoundProxy(sessionUser);
+		const parsedId = Number.parseInt(args.assignmentId, 10);
 
-		if (__EXPERIMENTAL_WEB_TOGGLES__["delete_assignment_mode"] === "app") {
-			const etproxy = makeSessionBoundProxy(sessionUser);
-			const response = await etproxy(
-				{
-					endpoint: ApiEndPoints.DELETE_ASSIGNMENT_URL,
-					method: "POST",
-					type: "x-www-form-urlencoded",
-					body: {
-						id: args.assignmentId.toString()
-					}
-				},
-				{ readL1Cached: false, readL2Cached: false, writeL1Cache: false, writeL2Cache: false }
-			);
-
-			console.log(response);
-			if (!response.ok) return error(response.statusCode, response.message);
-			return { deleted: true };
-		} else if (__EXPERIMENTAL_WEB_TOGGLES__["delete_assignment_mode"] === "web") {
-			let webSession = await findActiveWebSession(sessionUser);
-			if (webSession == null) {
-				// silently obtain one
-				const attempt = await acquireNewWebSession(sessionUser, args.password);
-				if (!attempt.acquired) return error(400, attempt.message);
-				webSession = {
-					id: attempt.session.id,
-					cookieString: attempt.session.cookieString
-				};
-			}
-
-			const parsedCollegeBaseUrl = new URL(sessionUser.college.baseUrl);
-			const deleteAssignmentUrl = new URL(
-				WeblabRoutes.DELETE_SUBMITTED_ASSIGNMENT_URL(args.assignmentId),
-				parsedCollegeBaseUrl
-			);
-
-			const response = await fetch(deleteAssignmentUrl, {
-				method: "GET",
-				headers: { Cookie: webSession.cookieString, Referer: deleteAssignmentUrl.href },
-				redirect: "manual"
-			});
-			waitUntil(addRequestsMade(sessionUser, webSession.id, 1));
-
-			if (response.status === 302 && response.headers.has("location")) {
-				const location = response.headers.get("location");
-				const expectedSuccessRedirectUrl = new URL(
-					WeblabRoutes.VIEW_ASSIGNMENT_URL(args.assignmentId),
-					sessionUser.college.baseUrl
-				);
-
-				if (location != null && location === expectedSuccessRedirectUrl.href) {
-					return { deleted: true };
+		const response = await etproxy(
+			{
+				endpoint: ETLAB_V1_ENDPOINTS.DELETE_ASSIGNMENT,
+				method: "POST",
+				type: "json",
+				body: {
+					assignment_id: Number.isFinite(parsedId) ? parsedId : args.assignmentId
 				}
-			}
+			},
+			{ readL1Cached: false, readL2Cached: false, writeL1Cache: false, writeL2Cache: false }
+		);
 
-			console.log(response.status, response);
-			return error(
-				400,
-				"Could not delete the submitted assignment (or deleted, but can't figure out this), please report!"
-			);
-		} else {
-			throw new Error("unknown assignment delete mode defined in build");
-		}
+		if (!response.ok) return error(response.statusCode, response.message);
+		return { deleted: true };
 	}
 );
