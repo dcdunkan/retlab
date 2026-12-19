@@ -6,7 +6,7 @@ import {
 	parseServerDateString,
 	PROXY_RESPONSE_CACHE_STATUS
 } from "$lib";
-import type { assignment } from "$lib/generated/models";
+import type { etlabV1 } from "$lib/etlab-v1";
 import type { ResponseCacheStatus } from "$lib/types";
 import { waitUntil } from "@vercel/functions";
 import { eq } from "drizzle-orm";
@@ -38,30 +38,59 @@ export type ParsedAssignmentResponse = {
 	url: string;
 }[];
 
+function resolveAssetUrl(rawUrl: string | undefined, origin: string): string {
+	if (!rawUrl || rawUrl.trim() === "") return "";
+	try {
+		return new URL(rawUrl, origin).toString();
+	} catch {
+		return rawUrl;
+	}
+}
+
 export function parseAssignmentsResponse(
-	response: assignment.AssignmentResponse,
+	response: etlabV1.AssignmentsResponse,
 	collegeBaseUrlOrigin: string
 ): ParsedAssignmentResponse {
-	return response.assignments.map((assignment) => {
-		// console.log(assignment.subject, assignment.title, assignment.uploaded_file);
-		// const hasUploaded =
-		// 	assignment.uploaded_file !== "" && assignment.uploaded_file !== collegeBaseUrlOrigin;
-		const hasUploaded =
-			!!assignment.uploaded_file &&
-			new URL(assignment.uploaded_file, collegeBaseUrlOrigin).pathname.replace(/\/$/, "") !== "";
-		const isDue = assignment.can_submit && (!assignment.upload || !hasUploaded);
+	const items = Array.isArray(response)
+		? response
+		: (response.assignments ?? response.data ?? []);
 
-		// const issueDate = parseServerDateString(assignment.issue_date);
-		// const lastDate = parseServerDateString(assignment.last_date);
+	return items.map((assignment) => {
+		const rawUploaded = assignment.uploaded_file ?? "";
+		const uploadedFile = resolveAssetUrl(rawUploaded, collegeBaseUrlOrigin);
+		const url = resolveAssetUrl(assignment.url, collegeBaseUrlOrigin);
+
+		const statusLower = String(assignment.status ?? "")
+			.trim()
+			.toLowerCase();
+		const hasUploaded =
+			(rawUploaded.trim() !== "" &&
+				new URL(rawUploaded, collegeBaseUrlOrigin).pathname.replace(/\/$/, "") !== "") ||
+			statusLower === "submitted";
+		const isDue = !!assignment.can_submit && (!assignment.upload || !hasUploaded);
+
+		const issueDateStr = assignment.issue_date ?? "";
+		const lastDateStr = assignment.last_date ?? "";
 
 		return {
-			...assignment,
-			// todo: parse subject to code & name
+			id: String(assignment.id),
+			subject: assignment.subject ?? "",
+			title: assignment.title ?? "",
+			details: assignment.details ?? "",
+			issue_date: issueDateStr,
+			last_date: lastDateStr,
+			semester: assignment.semester ?? "",
+			status: assignment.status ?? "",
+			can_download: assignment.can_download,
+			can_submit: assignment.can_submit,
+			upload: assignment.upload,
+			uploaded_file: uploadedFile,
+			url,
 			_parsed: {
-				issue_date: parseServerDateString(assignment.issue_date),
-				last_date: parseServerDateString(assignment.last_date),
+				issue_date: issueDateStr ? parseServerDateString(issueDateStr) : new Date(NaN),
+				last_date: lastDateStr ? parseServerDateString(lastDateStr) : new Date(NaN),
 				has_uploaded: hasUploaded,
-				is_due: !!isDue
+				is_due: isDue
 			}
 		};
 	});
@@ -96,6 +125,19 @@ type ProxyRequestOptions = {
 	writeL2Cache?: boolean;
 };
 
+export function buildEtlabHeaders(token?: string, instituteSlug?: string): Record<string, string> {
+	const headers: Record<string, string> = {};
+	if (token) headers.Authorization = bearer(token);
+	if (instituteSlug) headers["X-Institute-ID"] = instituteSlug;
+	return headers;
+}
+
+export function buildEtlabUrl(baseUrl: string, endpoint: string): string {
+	const normalizedBase = baseUrl.replace(/\/?$/, "/");
+	const normalizedEndpoint = endpoint.replace(/^\/+/, "");
+	return new URL(normalizedEndpoint, normalizedBase).toString();
+}
+
 export function makeSessionBoundProxy(
 	sessionUser: NonNullable<App.Locals["sessionUser"]>
 ): <T>(req: ProxyRequest, options?: ProxyRequestOptions) => Promise<ProxyResponse<T>> {
@@ -104,6 +146,7 @@ export function makeSessionBoundProxy(
 			{
 				collegeBaseUrl: sessionUser.college.baseUrl,
 				collegeId: sessionUser.college.id,
+				collegeSlug: sessionUser.college.slug,
 				username: sessionUser.account.username
 			},
 			sessionUser.session.accessToken,
@@ -116,6 +159,7 @@ export function makeSessionBoundProxy(
 export async function proxyEtRequest<T>(
 	user: {
 		collegeId: number;
+		collegeSlug?: string;
 		username: string;
 		collegeBaseUrl: string;
 	},
@@ -154,6 +198,7 @@ export async function proxyEtRequest<T>(
 		}
 	}
 
+	const headers = buildEtlabHeaders(etlabAccessToken, user.collegeSlug);
 	let body: BodyInit | undefined = undefined;
 	if (req.method !== "GET" && req.body != null) {
 		if (req.type === "x-www-form-urlencoded") {
@@ -165,12 +210,13 @@ export async function proxyEtRequest<T>(
 				throw new Error("multipart body must be an instance of FormData");
 			}
 		} else {
+			headers["Content-Type"] = "application/json";
 			body = JSON.stringify(req.body);
 		}
 	}
 
-	const response = await fetch(user.collegeBaseUrl + req.endpoint, {
-		headers: { Authorization: bearer(etlabAccessToken) },
+	const response = await fetch(buildEtlabUrl(user.collegeBaseUrl, req.endpoint), {
+		headers,
 		method: req.method,
 		...(body != null ? { body: body } : {})
 	});
@@ -186,17 +232,19 @@ export async function proxyEtRequest<T>(
 	let parsedJson = null;
 	try {
 		const jsonData = await response.json();
-		if (jsonData.login === false) {
-			// if the request was unauthenticated, its not a good idea to let the contents to be exposed to the ns
-			return {
-				ok: false,
-				statusCode: 401,
-				message: "Etlab response indicates the user is unauthorized"
-			};
+		if (jsonData != null && typeof jsonData === "object" && !Array.isArray(jsonData)) {
+			if (jsonData.login === false) {
+				// if the request was unauthenticated, its not a good idea to let the contents to be exposed
+				return {
+					ok: false,
+					statusCode: 401,
+					message: "Etlab response indicates the user is unauthorized"
+				};
+			}
+			// todo: better throwing and logging
+			if (jsonData.success === false) throw 1; // if for some damn reason
+			if (typeof jsonData.error === "string" && jsonData.error !== "") throw 1; // if any error messages are present
 		}
-		// todo: better throwing and logging
-		if (jsonData.success === false) throw 1; // if for some damn reason
-		if (typeof jsonData.error === "string" && jsonData.error !== "") throw 1; // if any error messages are present
 		parsedJson = jsonData;
 	} catch {
 		// ignore

@@ -6,7 +6,6 @@
 	import { toast } from "svelte-sonner";
 	import type { ParsedAssignmentWithResults } from "./assignments/+page.svelte";
 	import { deleteAssignment } from "./assignments/assignments.remote";
-	import Input from "$lib/components/input.svelte";
 
 	let {
 		open = $bindable(false),
@@ -19,8 +18,6 @@
 	} = $props();
 
 	let deleting = $state(false);
-
-	let userPassword = $state("");
 </script>
 
 <Dialog bind:open showCloseIcon={false} interactOutsideBehavior="ignore">
@@ -37,22 +34,6 @@
 			<b>This will delete your submission forever</b>, and you might not be able to re-upload if
 			it's already past the last date.
 		</p>
-
-		<div class="space-y-2">
-			<div class="font-semibold">Your Etlab account password</div>
-			<Input
-				type="password"
-				class="w-full"
-				autocomplete="current-password"
-				bind:value={userPassword}
-				disabled={deleting}
-				placeholder="Your Etlab account password"
-			/>
-			<p class="text-sm text-muted-foreground">
-				It utilizes web-access, so it requires your password to create a session, if there isn't
-				one.
-			</p>
-		</div>
 	</div>
 
 	{#snippet footer()}
@@ -76,8 +57,7 @@
 
 				try {
 					await deleteAssignment({
-						assignmentId: assignment.id,
-						password: userPassword
+						assignmentId: assignment.id
 					});
 					toast.success("Deleted assignment successfully!", {
 						description: "Let's just refresh this assignment list!"

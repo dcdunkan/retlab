@@ -71,7 +71,7 @@
 						>
 							<UploadSimpleIcon weight="bold" />
 						</Button>
-					{:else}
+					{:else if assignment.uploaded_file !== ""}
 						<Button
 							size="icon-sm"
 							variant="outline"
@@ -142,18 +142,20 @@
 
 						{#if assignment.upload}
 							{#if assignment._parsed.has_uploaded}
-								<Button
-									size="sm"
-									variant="outline"
-									href={assignment.uploaded_file}
-									target="_blank"
-									onclick={(e) => {
-										e.stopPropagation();
-									}}
-								>
-									<EyeIcon weight="bold" />
-									Submission
-								</Button>
+								{#if assignment.uploaded_file !== ""}
+									<Button
+										size="sm"
+										variant="outline"
+										href={assignment.uploaded_file}
+										target="_blank"
+										onclick={(e) => {
+											e.stopPropagation();
+										}}
+									>
+										<EyeIcon weight="bold" />
+										Submission
+									</Button>
+								{/if}
 
 								<Button
 									size="sm"

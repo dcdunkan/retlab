@@ -52,10 +52,6 @@ export default defineConfig({
 	define: {
 		__GIT_SHORT_SHA__: JSON.stringify(gitShortSha),
 		__GIT_SHA__: JSON.stringify(gitLongSha),
-		__EXPERIMENTAL_WEB_TOGGLES__: {
-			upload_assignment_mode: "web",
-			delete_assignment_mode: "web"
-		} satisfies ExperimentalWebToggles,
 		__DOCS_DETAILS__: docsDetails
 	}
 });

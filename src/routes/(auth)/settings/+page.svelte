@@ -24,7 +24,6 @@
 	import NotificationSection from "./notifications-section.svelte";
 	import SessionCard from "./session-card.svelte";
 	import * as remotes from "./settings.remote.js";
-	import WebAccessSection from "./web-access-section.svelte";
 
 	const sessionUser = getClientSessionUser();
 
@@ -462,8 +461,6 @@
 		{/if}
 	</div>
 </section>
-
-<WebAccessSection {sessionUser} />
 
 <AccountSection />
 

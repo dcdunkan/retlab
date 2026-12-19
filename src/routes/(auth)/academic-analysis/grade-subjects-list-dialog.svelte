@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Button from "$lib/components/button.svelte";
 	import Dialog from "$lib/components/dialog.svelte";
-	import type { Weblab } from "$lib/server/weblab-parsers/types";
+	import type { AcademicAnalysis } from "$lib/academic-analysis";
 	import GradeSubjectListSubjectItem from "./grade-subject-list-subject-item.svelte";
 
 	let {
@@ -13,7 +13,7 @@
 		open?: boolean;
 		grade: string;
 		gradeCount: number;
-		semesters: Weblab.AcademicAnalysis.Semester[];
+		semesters: AcademicAnalysis.Semester[];
 	} = $props();
 </script>
 

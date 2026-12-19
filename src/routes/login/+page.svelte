@@ -41,7 +41,6 @@
 
 <div class="mb-4 space-y-2">
 	<div class="flex place-items-end gap-2">
-		<!-- <div class="">Login to</div> -->
 		<h1 class="grow text-4xl">Retlab</h1>
 	</div>
 

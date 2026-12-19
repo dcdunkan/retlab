@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: retlab-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: retlab
+      POSTGRES_PASSWORD: retlab_dev_password
+      POSTGRES_DB: retlab
+    ports:
+      - "5432:5432"
+    volumes:
+      - retlab_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U retlab -d retlab"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  retlab_pgdata:

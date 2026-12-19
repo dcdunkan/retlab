@@ -4,7 +4,7 @@
 	import ipaRet_mp3 from "$lib/assets/ipa-ret.mp3";
 	import ipaRetlab_mp3 from "$lib/assets/ipa-retlab.mp3";
 	import Button from "$lib/components/button.svelte";
-	import { useSound } from "svelte-attach-sound";
+	import { useSound } from "$lib/use-sound";
 
 	const ipaRet = useSound(ipaRet_mp3, ["click"]);
 	const ipaRetlab = useSound(ipaRetlab_mp3, ["click"]);

@@ -1,5 +1,5 @@
 import { DAY, SECOND } from "$lib";
-import { ApiEndPoints } from "$lib/generated/api-endpoints.js";
+import { ETLAB_V1_ENDPOINTS, type etlabV1 } from "$lib/etlab-v1.js";
 import { makeSessionBoundProxy } from "$lib/server/etlab.js";
 import {
 	type ClientNotificationServerSettingsState,
@@ -15,42 +15,36 @@ export const load = async (event) => {
 
 	const etproxy = makeSessionBoundProxy(event.locals.sessionUser);
 
-	const semesters = await etproxy<
-		{
-			id: string;
-			course_id: string;
-			name: string;
-			position: string;
-			elective: string;
-			program_elective: string;
-			mooc_status: string;
-			additional_elective: string;
-		}[]
-	>(
+	const semesters = await etproxy<etlabV1.SemesterItem[]>(
 		{
 			method: "GET",
-			endpoint: ApiEndPoints.SEM_LIST_URL
+			endpoint: ETLAB_V1_ENDPOINTS.SEMESTER_LIST
 		},
 		{ readL1Cached: true, L1ExpiryInSeconds: (2 * DAY) / SECOND }
 	);
 
-	const processedSemesters = semesters.ok
-		? semesters.data.map(
-				(semester) =>
-					({
-						id: Number.parseInt(semester.id),
-						course_id: Number.parseInt(semester.course_id),
-						name: semester.name, // todo: parse itt!!!
-						position: Number.parseInt(semester.position),
-						elective: Number.parseInt(semester.elective),
-						program_elective: Number.parseInt(semester.program_elective),
-						mooc_status: Number.parseInt(semester.mooc_status),
-						additional_elective: Number.parseInt(semester.additional_elective)
-					}) satisfies Record<keyof Omit<(typeof semesters.data)[0], "name">, number> & {
-						name: string;
-					} // hack: retlab-generate should technically generate this, right?
-			)
-		: [];
+	const toInt = (val: string | number | undefined) => {
+		if (typeof val === "number" && Number.isFinite(val)) return Math.trunc(val);
+		if (typeof val === "string") {
+			const parsed = Number.parseInt(val, 10);
+			if (Number.isFinite(parsed)) return parsed;
+		}
+		return 0;
+	};
+
+	const processedSemesters =
+		semesters.ok && Array.isArray(semesters.data)
+			? semesters.data.map((semester, index) => ({
+					id: toInt(semester.id),
+					course_id: toInt(semester.course_id),
+					name: semester.name,
+					position: semester.position != null ? toInt(semester.position) : index + 1,
+					elective: toInt(semester.elective),
+					program_elective: toInt(semester.program_elective),
+					mooc_status: toInt(semester.mooc_status),
+					additional_elective: toInt(semester.additional_elective)
+				}))
+			: [];
 
 	return {
 		// todo: expose explicit stuff only
@@ -71,6 +65,7 @@ export const load = async (event) => {
 			},
 			college: {
 				id: sessionUser.college.id,
+				slug: sessionUser.college.slug,
 				name: sessionUser.college.name,
 				baseUrl: sessionUser.college.baseUrl
 			},

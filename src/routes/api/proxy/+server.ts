@@ -1,4 +1,4 @@
-import { ApiEndPoints } from "$lib/generated/api-endpoints.js";
+import { ETLAB_V1_ENDPOINTS } from "$lib/etlab-v1.js";
 import { db, schema } from "$lib/server/db.js";
 import { proxyEtRequest } from "$lib/server/etlab.js";
 import { verifyNsToken } from "$lib/server/index.js";
@@ -13,9 +13,11 @@ import z from "zod";
 
 const BEARER_PREFIX = "Bearer ";
 const ALLOWED_ENDPOINTS: string[] = [
-	ApiEndPoints.SURVEY_URL,
-	ApiEndPoints.RESULT_SEASONAL_URL,
-	ApiEndPoints.ATTENDANCE_BY_SUBJECT_URL
+	ETLAB_V1_ENDPOINTS.SURVEYS,
+	ETLAB_V1_ENDPOINTS.EVALUATIONS,
+	ETLAB_V1_ENDPOINTS.RESULTS,
+	ETLAB_V1_ENDPOINTS.RESULT_INTERNAL,
+	ETLAB_V1_ENDPOINTS.ATTENDANCE_BY_SUBJECT
 ];
 const PROXY_REQUEST_SCHEMA = z
 	.object({
@@ -51,7 +53,8 @@ export const POST = async (event) => {
 		.then((data) => PROXY_REQUEST_SCHEMA.parse(data))
 		.catch(() => error(400, "Failed to parse the proxy request data"));
 
-	if (!ALLOWED_ENDPOINTS.includes(parsed.endpoint))
+	const endpointPath = parsed.endpoint.split("?")[0].replace(/^\/+/, "");
+	if (!ALLOWED_ENDPOINTS.includes(endpointPath))
 		return error(400, "This endpoint is not allowed to proxy through");
 
 	const notificationServerSettings = await db.query.notificationServerSettings.findFirst({
@@ -69,7 +72,8 @@ export const POST = async (event) => {
 				with: {
 					college: {
 						columns: {
-							baseUrl: true
+							baseUrl: true,
+							slug: true
 						}
 					}
 				}
@@ -82,6 +86,7 @@ export const POST = async (event) => {
 	const proxyResponse = await proxyEtRequest(
 		{
 			collegeBaseUrl: notificationServerSettings.account.college.baseUrl,
+			collegeSlug: notificationServerSettings.account.college.slug,
 			collegeId: parsed.collegeId,
 			username: parsed.accountUsername
 		},

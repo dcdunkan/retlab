@@ -10,13 +10,8 @@ declare global {
 	// defined values from vite-config, more like build variables
 	const __GIT_SHA__: string;
 	const __GIT_SHORT_SHA__: string;
-	const __EXPERIMENTAL_WEB_TOGGLES__: ExperimentalWebToggles;
 	const __DOCS_DETAILS__: DocsDetails;
 
-	type ExperimentalWebToggles = {
-		upload_assignment_mode: "app" | "web";
-		delete_assignment_mode: "app" | "web";
-	};
 	type DocsDetails = Record<string, { lastUpdatedAt: Date }>;
 
 	// sveltekit App
@@ -60,6 +55,7 @@ declare global {
 				};
 				college: {
 					id: number;
+					slug: string;
 					name: string;
 					baseUrl: string;
 				};
