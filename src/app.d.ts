@@ -60,6 +60,7 @@ declare global {
 				};
 				college: {
 					id: number;
+					slug: string;
 					name: string;
 					baseUrl: string;
 				};

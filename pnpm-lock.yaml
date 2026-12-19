@@ -80,9 +80,6 @@ importers:
       set-cookie-parser:
         specifier: ^3.1.2
         version: 3.1.2
-      svelte-attach-sound:
-        specifier: ^0.1.5
-        version: 0.1.5(svelte@5.55.0)
       svelte-sonner:
         specifier: ^1.0.7
         version: 1.1.0(svelte@5.55.0)
@@ -2555,11 +2552,6 @@ packages:
     resolution: {integrity: sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw==}
     engines: {node: '>=8'}
 
-  svelte-attach-sound@0.1.5:
-    resolution: {integrity: sha512-o40CndIfgaLombmnY0pI56tru0L5bhFZF0saNl1syyozBRWXGqoQZKMq1kCY+DclSrjmCdpcGEDPSE33+Jf5qQ==}
-    peerDependencies:
-      svelte: '>=5.55.0'
-
   svelte-check@4.4.5:
     resolution: {integrity: sha512-1bSwIRCvvmSHrlK52fOlZmVtUZgil43jNL/2H18pRpa+eQjzGt6e3zayxhp1S7GajPFKNM/2PMCG+DZFHlG9fw==}
     engines: {node: '>= 18.0.0'}
@@ -4815,10 +4807,6 @@ snapshots:
   supports-color@7.2.0:
     dependencies:
       has-flag: 4.0.0
-
-  svelte-attach-sound@0.1.5(svelte@5.55.0):
-    dependencies:
-      svelte: 5.55.0
 
   svelte-check@4.4.5(picomatch@4.0.4)(svelte@5.55.0)(typescript@5.9.3):
     dependencies:

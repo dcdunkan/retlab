@@ -1,4 +1,4 @@
-import { ApiEndPoints } from "$lib/generated/api-endpoints.js";
+import { ETLAB_V1_ENDPOINTS } from "$lib/etlab-v1.js";
 import { db, schema } from "$lib/server/db.js";
 import { proxyEtRequest } from "$lib/server/etlab.js";
 import { verifyNsToken } from "$lib/server/index.js";
@@ -13,9 +13,11 @@ import z from "zod";
 
 const BEARER_PREFIX = "Bearer ";
 const ALLOWED_ENDPOINTS: string[] = [
-	ApiEndPoints.SURVEY_URL,
-	ApiEndPoints.RESULT_SEASONAL_URL,
-	ApiEndPoints.ATTENDANCE_BY_SUBJECT_URL
+	ETLAB_V1_ENDPOINTS.SURVEYS,
+	ETLAB_V1_ENDPOINTS.EVALUATIONS,
+	ETLAB_V1_ENDPOINTS.RESULTS,
+	ETLAB_V1_ENDPOINTS.RESULT_INTERNAL,
+	ETLAB_V1_ENDPOINTS.ATTENDANCE_BY_SUBJECT
 ];
 const PROXY_REQUEST_SCHEMA = z
 	.object({
@@ -38,20 +40,23 @@ export const POST = async (event) => {
 	const verified = await verifyNsToken(authToken);
 	if (verified == null) return error(401, "Unauthorized, could not verify token"); // todo: undo
 
-	const key = `prl:${authToken}`;
-	const [count] = await redis
-		.pipeline()
-		.incr(key)
-		.expire(key, RATE_LIMIT_WINDOW_IN_S, "NX") // NX = only set if not exists
-		.exec();
-	if (count > MAX_REQ_PER_WINDOW) return error(429, "Too many requests within the window");
+	if (redis) {
+		const key = `prl:${authToken}`;
+		const [count] = await redis
+			.pipeline()
+			.incr(key)
+			.expire(key, RATE_LIMIT_WINDOW_IN_S, "NX") // NX = only set if not exists
+			.exec();
+		if (count > MAX_REQ_PER_WINDOW) return error(429, "Too many requests within the window");
+	}
 
 	const parsed = await event.request
 		.json()
 		.then((data) => PROXY_REQUEST_SCHEMA.parse(data))
 		.catch(() => error(400, "Failed to parse the proxy request data"));
 
-	if (!ALLOWED_ENDPOINTS.includes(parsed.endpoint))
+	const endpointPath = parsed.endpoint.split("?")[0].replace(/^\/+/, "");
+	if (!ALLOWED_ENDPOINTS.includes(endpointPath))
 		return error(400, "This endpoint is not allowed to proxy through");
 
 	const notificationServerSettings = await db.query.notificationServerSettings.findFirst({
@@ -69,7 +74,8 @@ export const POST = async (event) => {
 				with: {
 					college: {
 						columns: {
-							baseUrl: true
+							baseUrl: true,
+							slug: true
 						}
 					}
 				}
@@ -82,6 +88,7 @@ export const POST = async (event) => {
 	const proxyResponse = await proxyEtRequest(
 		{
 			collegeBaseUrl: notificationServerSettings.account.college.baseUrl,
+			collegeSlug: notificationServerSettings.account.college.slug,
 			collegeId: parsed.collegeId,
 			username: parsed.accountUsername
 		},

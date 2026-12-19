@@ -10,7 +10,7 @@
 	import { default as Box, default as box } from "$lib/components/box";
 	import Button from "$lib/components/button.svelte";
 	import { onMount } from "svelte";
-	import { useSound } from "svelte-attach-sound";
+	import { useSound } from "$lib/use-sound";
 	import { MediaQuery } from "svelte/reactivity";
 	import AssignmentCard from "./assignment-card.svelte";
 	import * as remotes from "./dashboard.remote";

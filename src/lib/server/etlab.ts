@@ -96,6 +96,19 @@ type ProxyRequestOptions = {
 	writeL2Cache?: boolean;
 };
 
+export function buildEtlabHeaders(token?: string, instituteSlug?: string): Record<string, string> {
+	const headers: Record<string, string> = {};
+	if (token) headers.Authorization = bearer(token);
+	if (instituteSlug) headers["X-Institute-ID"] = instituteSlug;
+	return headers;
+}
+
+export function buildEtlabUrl(baseUrl: string, endpoint: string): string {
+	const normalizedBase = baseUrl.replace(/\/?$/, "/");
+	const normalizedEndpoint = endpoint.replace(/^\/+/, "");
+	return new URL(normalizedEndpoint, normalizedBase).toString();
+}
+
 export function makeSessionBoundProxy(
 	sessionUser: NonNullable<App.Locals["sessionUser"]>
 ): <T>(req: ProxyRequest, options?: ProxyRequestOptions) => Promise<ProxyResponse<T>> {
@@ -104,6 +117,7 @@ export function makeSessionBoundProxy(
 			{
 				collegeBaseUrl: sessionUser.college.baseUrl,
 				collegeId: sessionUser.college.id,
+				collegeSlug: sessionUser.college.slug,
 				username: sessionUser.account.username
 			},
 			sessionUser.session.accessToken,
@@ -116,6 +130,7 @@ export function makeSessionBoundProxy(
 export async function proxyEtRequest<T>(
 	user: {
 		collegeId: number;
+		collegeSlug?: string;
 		username: string;
 		collegeBaseUrl: string;
 	},
@@ -142,7 +157,7 @@ export async function proxyEtRequest<T>(
 		})
 	);
 
-	if (opts.readL1Cached) {
+	if (opts.readL1Cached && redis) {
 		const cached = await redis.get<{ data: T; fetchedAt: number }>(`pc:${cacheKey}`);
 		if (cached != null) {
 			return {
@@ -154,6 +169,7 @@ export async function proxyEtRequest<T>(
 		}
 	}
 
+	const headers = buildEtlabHeaders(etlabAccessToken, user.collegeSlug);
 	let body: BodyInit | undefined = undefined;
 	if (req.method !== "GET" && req.body != null) {
 		if (req.type === "x-www-form-urlencoded") {
@@ -165,12 +181,13 @@ export async function proxyEtRequest<T>(
 				throw new Error("multipart body must be an instance of FormData");
 			}
 		} else {
+			headers["Content-Type"] = "application/json";
 			body = JSON.stringify(req.body);
 		}
 	}
 
-	const response = await fetch(user.collegeBaseUrl + req.endpoint, {
-		headers: { Authorization: bearer(etlabAccessToken) },
+	const response = await fetch(buildEtlabUrl(user.collegeBaseUrl, req.endpoint), {
+		headers,
 		method: req.method,
 		...(body != null ? { body: body } : {})
 	});
@@ -186,17 +203,19 @@ export async function proxyEtRequest<T>(
 	let parsedJson = null;
 	try {
 		const jsonData = await response.json();
-		if (jsonData.login === false) {
-			// if the request was unauthenticated, its not a good idea to let the contents to be exposed to the ns
-			return {
-				ok: false,
-				statusCode: 401,
-				message: "Etlab response indicates the user is unauthorized"
-			};
+		if (jsonData != null && typeof jsonData === "object" && !Array.isArray(jsonData)) {
+			if (jsonData.login === false) {
+				// if the request was unauthenticated, its not a good idea to let the contents to be exposed
+				return {
+					ok: false,
+					statusCode: 401,
+					message: "Etlab response indicates the user is unauthorized"
+				};
+			}
+			// todo: better throwing and logging
+			if (jsonData.success === false) throw 1; // if for some damn reason
+			if (typeof jsonData.error === "string" && jsonData.error !== "") throw 1; // if any error messages are present
 		}
-		// todo: better throwing and logging
-		if (jsonData.success === false) throw 1; // if for some damn reason
-		if (typeof jsonData.error === "string" && jsonData.error !== "") throw 1; // if any error messages are present
 		parsedJson = jsonData;
 	} catch {
 		// ignore
@@ -204,7 +223,7 @@ export async function proxyEtRequest<T>(
 
 	if (response.ok && parsedJson != null) {
 		// store in both caches and then return the result
-		if (opts.writeL1Cache) {
+		if (opts.writeL1Cache && redis) {
 			await redis.set(
 				`pc:${cacheKey}`,
 				{ data: parsedJson, fetchedAt: now },

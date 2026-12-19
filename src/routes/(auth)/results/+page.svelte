@@ -110,7 +110,7 @@
 			<box.Empty>No results found for this session!</box.Empty>
 		{:else}
 			<div class="divide-y-2 divide-border border-2 border-border">
-				{#each sessionalResultsData.data as result (result.subject)}
+				{#each sessionalResultsData.data as result, i (`${result.subject}-${i}`)}
 					<div class="flex place-items-center justify-between gap-4 px-3 py-2">
 						<div>
 							<div class="text-sm font-medium text-muted-foreground">
@@ -200,7 +200,7 @@
 			<box.Empty>No results found for this semester!</box.Empty>
 		{:else}
 			<div class="divide-y-2 divide-border border-2 border-border">
-				{#each moduleTestResultsData.data as result (result.subject)}
+				{#each moduleTestResultsData.data as result, i (`${result.subject}-${i}`)}
 					<div class="flex place-items-center justify-between gap-4 px-3 py-2">
 						<div>
 							<div class="text-sm font-medium text-muted-foreground">

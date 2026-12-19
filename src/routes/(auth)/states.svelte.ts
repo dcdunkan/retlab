@@ -54,6 +54,7 @@ export type ClientSessionUser = {
 	};
 	college: {
 		id: number;
+		slug: string;
 		name: string;
 		baseUrl: string;
 	};

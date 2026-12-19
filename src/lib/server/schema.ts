@@ -21,6 +21,7 @@ export type DeviceType = (typeof deviceType.enumValues)[number];
 
 export const colleges = pgTable("colleges", {
 	id: integer().primaryKey().notNull(),
+	slug: text("slug").notNull().unique(),
 	name: text().notNull(),
 	baseUrl: text("base_url").notNull()
 });

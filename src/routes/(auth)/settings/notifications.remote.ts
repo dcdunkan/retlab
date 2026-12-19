@@ -2,8 +2,8 @@ import { command, form, getRequestEvent, query } from "$app/server";
 import { NOTIF_ENC_PRIVATE_KEY, NOTIF_SIGN_PRIVATE_KEY } from "$env/static/private";
 import { hexSha256 } from "$lib";
 import { ErrorCodes, NOTIFICATION_SERVER_ERRORS, type NamespacedCodes } from "$lib/errors";
-import { ApiEndPoints } from "$lib/generated/api-endpoints";
-import type { login } from "$lib/generated/models";
+import { ETLAB_V1_ENDPOINTS, type etlabV1 } from "$lib/etlab-v1";
+import { buildEtlabHeaders, buildEtlabUrl } from "$lib/server/etlab";
 import { api, generateNsToken } from "$lib/server";
 import {
 	createMessage,
@@ -60,20 +60,22 @@ async function makeNsRequest<T extends $ZodType, E extends $ZodType = $ZodType<u
 	try {
 		// check inside cache
 		const redisCachedKeysKey = `nskc:${serverUrl}`;
-		const cachedKeys = await redis.get<PublicKeys>(redisCachedKeysKey);
+		const cachedKeys = redis ? await redis.get<PublicKeys>(redisCachedKeysKey) : null;
 		if (cachedKeys != null) {
 			serverKeys = cachedKeys;
 		} else {
 			// fetch fresh keys if missed in cache:
 			const response = await ky.get(urlJoin(serverUrl, "/keys")).json<{ result: PublicKeys }>();
-			await redis.set<PublicKeys>(
-				redisCachedKeysKey,
-				{
-					enc: response.result.enc,
-					sign: response.result.sign
-				},
-				{ ex: 8 * 60 * 60 /* 8 hours (in seconds) */ }
-			);
+			if (redis) {
+				await redis.set<PublicKeys>(
+					redisCachedKeysKey,
+					{
+						enc: response.result.enc,
+						sign: response.result.sign
+					},
+					{ ex: 8 * 60 * 60 /* 8 hours (in seconds) */ }
+				);
+			}
 			serverKeys = response.result;
 		}
 	} catch (err) {
@@ -277,20 +279,29 @@ export const registerNotificationServer = form(notificationServerSchema, async (
 	}
 
 	const loginDetails = await api
-		.post<login.LoginResponse>(sessionUser.college.baseUrl + ApiEndPoints.LOGIN_URL, {
-			json: {
-				username: sessionUser.account.username,
-				password: data.accountPassword
-				// todo: is hostel support needed??
-			} satisfies login.LoginRequest,
-			throwHttpErrors: true
-		})
+		.post<etlabV1.LoginResponse>(
+			buildEtlabUrl(sessionUser.college.baseUrl, ETLAB_V1_ENDPOINTS.LOGIN),
+			{
+				headers: buildEtlabHeaders(undefined, sessionUser.college.slug),
+				json: {
+					institute_id: sessionUser.college.slug,
+					username: sessionUser.account.username,
+					password: data.accountPassword
+				} satisfies etlabV1.LoginRequest,
+				throwHttpErrors: true
+			}
+		)
 		.json()
 		.catch(() => error(500, "Failed to login to Etlab"));
 
-	if (loginDetails.login == false || loginDetails.error != null)
+	const etlabToken = loginDetails.token ?? loginDetails.access_token;
+
+	if (
+		loginDetails.login == false ||
+		(typeof loginDetails.error === "string" && loginDetails.error !== "")
+	)
 		return error(400, `Failed to login: ${loginDetails.error}`);
-	if (loginDetails.access_token == null)
+	if (etlabToken == null || etlabToken === "")
 		return error(500, "Etlab server messed up the expected response");
 
 	const generatedAuthToken = await generateNsToken();
@@ -311,7 +322,7 @@ export const registerNotificationServer = form(notificationServerSchema, async (
 			url: data.serverUrl,
 			apiKey: response.result.apiKey,
 			vapidKey: vapidKeyResponse.result.vapidKey,
-			etlabAccessToken: loginDetails.access_token,
+			etlabAccessToken: etlabToken,
 			authToken: generatedAuthToken
 		};
 

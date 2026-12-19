@@ -284,7 +284,7 @@
 			{/each}
 
 			{#each { length: Math.floor((currentMonth.offset.weekDay + currentMonth.days) / 7) < 5 ? 7 + currentMonth.rest : currentMonth.rest }, i}
-				{@render daybit(currentMonth.next.year, currentMonth.next.year, i + 1)}
+				{@render daybit(currentMonth.next.year, currentMonth.next.month, i + 1)}
 			{/each}
 		</div>
 	</div>

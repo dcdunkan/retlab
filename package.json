@@ -81,7 +81,6 @@
 		"pretty-bytes": "^7.2.0",
 		"sanitize-html": "^2.17.0",
 		"set-cookie-parser": "^3.1.2",
-		"svelte-attach-sound": "^0.1.5",
 		"svelte-sonner": "^1.0.7",
 		"tailwind-merge": "^3.4.0",
 		"tailwind-variants": "^3.2.2",

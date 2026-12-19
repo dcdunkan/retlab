@@ -1,9 +1,39 @@
 import { getRequestEvent, query } from "$app/server";
-import { ApiEndPoints } from "$lib/generated/api-endpoints";
+import { ETLAB_V1_ENDPOINTS, type etlabV1 } from "$lib/etlab-v1";
 import type { attendance } from "$lib/generated/models";
 import { makeSessionBoundProxy } from "$lib/server/etlab";
 import { error } from "@sveltejs/kit";
 import z from "zod";
+
+function toNum(value: string | number | undefined, fallback = 0): number {
+	if (typeof value === "number" && Number.isFinite(value)) return value;
+	if (typeof value === "string") {
+		const parsed = Number.parseFloat(value);
+		if (Number.isFinite(parsed)) return parsed;
+	}
+	return fallback;
+}
+
+function parseFraction(value: string | undefined): [number, number] | null {
+	if (typeof value !== "string" || !value.includes("/")) return null;
+	const [a, b] = value.split("/").map((x) => Number.parseFloat(x.trim()));
+	if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+	return [a, b];
+}
+
+function normalizeDateKey(raw: string): string {
+	const trimmed = raw.trim();
+	const match = /^(\d{4}-\d{2}-\d{2})/.exec(trimmed);
+	return match ? match[1] : trimmed;
+}
+
+function isPeriodPresent(period: etlabV1.DayPeriod): boolean {
+	if (typeof period.counts_as_present === "boolean") return period.counts_as_present;
+	const status = String(period.status ?? period.attendance ?? "")
+		.trim()
+		.toLowerCase();
+	return status === "present" || status === "duty leave" || status === "on duty";
+}
 
 export const getAttendance = query(async () => {
 	const event = getRequestEvent();
@@ -12,45 +42,50 @@ export const getAttendance = query(async () => {
 	const sessionUser = event.locals.sessionUser;
 	const etproxy = makeSessionBoundProxy(sessionUser);
 
-	const attendanceData = await etproxy<attendance.AttendanceResponse>({
-		endpoint: ApiEndPoints.ATTENDANCE_BY_SUBJECT_URL,
-		method: "POST",
-		body: {
-			sem_id: ""
-		} satisfies attendance.AttendanceRequest
+	const semId = sessionUser.account.semesterId;
+	const endpoint =
+		semId > 0
+			? `${ETLAB_V1_ENDPOINTS.ATTENDANCE_BY_SUBJECT}?sem_id=${encodeURIComponent(semId)}`
+			: ETLAB_V1_ENDPOINTS.ATTENDANCE_BY_SUBJECT;
+
+	const attendanceData = await etproxy<etlabV1.AttendanceBySubjectResponse>({
+		endpoint,
+		method: "GET"
 	});
 
 	if (!attendanceData.ok) {
 		return error(attendanceData.statusCode, attendanceData.message);
 	}
 
-	// todo: handle attendanceData.login == false
+	const raw = attendanceData.data;
+	const subjects = Array.isArray(raw) ? raw : (raw.data ?? raw.subjects ?? []);
 
-	return attendanceData.data.subjects.map((subject) => {
-		// note: so apparently, subject.total_classes and subject.total_subject are
-		// entirely two different things. no explanation yet.
-		// hack: parse total_subject to actually use it.
+	return subjects.map((subject) => {
+		const legacyDuty = parseFraction(subject.total_dutyleave);
+		const legacyNormal = parseFraction(subject.total_subject);
 
-		const normal = subject.total_subject.split("/").map((x) => Number(x));
-		const duty_leave = subject.total_dutyleave.split("/").map((x) => Number(x));
+		const dutyAttended = legacyDuty ? legacyDuty[0] : toNum(subject.class_attended);
+		const dutyClasses = legacyDuty ? legacyDuty[1] : toNum(subject.total_classes);
+
+		const dutyLeaveHours = toNum(subject.duty_leave_hours);
+		const normalAttended = legacyNormal
+			? legacyNormal[0]
+			: Math.max(0, dutyAttended - dutyLeaveHours);
+		const normalClasses = legacyNormal ? legacyNormal[1] : dutyClasses;
+
 		return {
 			name: subject.subject,
-			// @ts-expect-error invalid types
-			code: subject.code,
+			code: subject.display_code || subject.code || subject.subject_code || "",
 			normal: {
-				attended: normal[0],
-				classes: normal[1]
+				attended: normalAttended,
+				classes: normalClasses
 			},
 			duty_leave: {
-				attended: duty_leave[0],
-				classes: duty_leave[1]
+				attended: dutyAttended,
+				classes: dutyClasses
 			}
 		};
 	});
-	// return [
-	// 	{ a: 38, t: 50 },
-	// 	{ a: 3, t: 4 }
-	// ].map(({ a, t }) => ({ name: "A", code: "B", classes: t, attended: a }));
 });
 
 export const getMonthlyAttendance = query(
@@ -65,47 +100,102 @@ export const getMonthlyAttendance = query(
 		const sessionUser = event.locals.sessionUser;
 		const etproxy = makeSessionBoundProxy(sessionUser);
 
-		const attendanceData = await etproxy<attendance.AttendanceNewResponse>({
-			endpoint: ApiEndPoints.ATTENDANCE_BY_DAY_URL_NEW,
+		const body: etlabV1.AttendanceByDayRequest = {
+			month: args.month,
+			year: args.year,
+			...(sessionUser.account.semesterId > 0 ? { semester: sessionUser.account.semesterId } : {})
+		};
+
+		const attendanceData = await etproxy<etlabV1.AttendanceByDayResponse>({
+			endpoint: ETLAB_V1_ENDPOINTS.ATTENDANCE_BY_DAY,
 			method: "POST",
-			body: {
-				month: args.month.toString(),
-				semester: sessionUser.account.semesterId.toString(),
-				year: args.year.toString()
-			} satisfies attendance.AttendanceRequestNew
+			type: "json",
+			body
 		});
 
 		if (!attendanceData.ok) return error(attendanceData.statusCode, attendanceData.message);
 
-		return attendanceData.data.attends
-			.map((day) => {
-				return {
-					date: day.date,
-					holiday: !!day.holiday,
-					periods: day.periods.filter(
-						(period) =>
-							period.subject != null &&
-							period.subject !== "" &&
-							(period.attendance === "absent" || period.attendance === "present")
-					),
-					totalPeriods: day.totalperiod
-				};
-			})
-			.filter((day) => day.holiday || day.periods.length > 0)
-			.reduce(
-				(p, c) => {
-					p[c.date] = c;
-					return p;
-				},
-				{} as Record<
-					string,
-					{
-						date: string;
-						holiday: boolean;
-						periods: attendance.AttendancePeriod[];
-						totalPeriods: number | undefined;
+		const raw = attendanceData.data;
+		const isWrapped =
+			raw != null &&
+			typeof raw === "object" &&
+			!Array.isArray(raw) &&
+			("days" in raw || "monthly_summary" in raw || "semester_summary" in raw);
+
+		const daysMap: Record<string, etlabV1.DayPeriod[]> = {};
+		const holidayByDate = new Map<string, boolean>();
+
+		if (isWrapped) {
+			const wrapped = raw as {
+				days?: Record<string, etlabV1.DayPeriod[]>;
+				calendar_days?: etlabV1.CalendarDayMeta[];
+			};
+			if (wrapped.days && typeof wrapped.days === "object") {
+				for (const [dateKey, periods] of Object.entries(wrapped.days)) {
+					if (Array.isArray(periods)) {
+						daysMap[normalizeDateKey(dateKey)] = periods;
 					}
-				>
-			);
+				}
+			}
+			if (Array.isArray(wrapped.calendar_days)) {
+				for (const meta of wrapped.calendar_days) {
+					const isHoliday =
+						meta?.holiday === true ||
+						(typeof meta?.holiday_name === "string" && meta.holiday_name.trim() !== "");
+					if (meta && typeof meta.date === "string" && isHoliday) {
+						holidayByDate.set(normalizeDateKey(meta.date), true);
+					}
+				}
+			}
+		} else if (raw != null && typeof raw === "object") {
+			for (const [key, value] of Object.entries(raw)) {
+				if (key === "login" || key === "error") continue;
+				if (Array.isArray(value)) {
+					daysMap[normalizeDateKey(key)] = value;
+				}
+			}
+		}
+
+		const allDates = new Set<string>([...Object.keys(daysMap), ...holidayByDate.keys()]);
+		const result: Record<
+			string,
+			{
+				date: string;
+				holiday: boolean;
+				periods: attendance.AttendancePeriod[];
+				totalPeriods: number | undefined;
+			}
+		> = {};
+
+		for (const date of allDates) {
+			const rawPeriods = daysMap[date] ?? [];
+			const periods: attendance.AttendancePeriod[] = rawPeriods
+				.filter((period) => {
+					const subjectName = String(period.sub ?? period.subject ?? "").trim();
+					return subjectName !== "";
+				})
+				.map((period) => ({
+					hour: Number(period.hour || 0),
+					subject: String(period.sub ?? period.subject ?? "").trim(),
+					attendance: isPeriodPresent(period) ? "present" : "absent",
+					topic_cov:
+						typeof period.covered_topics === "string" && period.covered_topics.trim() !== ""
+							? [period.covered_topics.trim()]
+							: []
+				}))
+				.sort((a, b) => (a.hour ?? 0) - (b.hour ?? 0));
+
+			const holiday = holidayByDate.get(date) === true;
+			if (!holiday && periods.length === 0) continue;
+
+			result[date] = {
+				date,
+				holiday,
+				periods,
+				totalPeriods: periods.length > 0 ? periods.length : undefined
+			};
+		}
+
+		return result;
 	}
 );
