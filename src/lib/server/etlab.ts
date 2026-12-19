@@ -96,35 +96,8 @@ export function parseAssignmentsResponse(
 	});
 }
 
-const FRESH_CACHE_EXPIRY_IN_S = 60;
+const FRESH_CACHE_EXPIRY_IN_S = 30;
 const STALE_CACHE_EXPIRY = 14 * DAY;
-
-const memoryL1Cache = new Map<string, { data: unknown; fetchedAt: number; expiresAt: number }>();
-
-async function readL1Cache<T>(cacheKey: string, now: number): Promise<{ data: T; fetchedAt: number } | null> {
-	if (redis) {
-		return await redis.get<{ data: T; fetchedAt: number }>(`pc:${cacheKey}`);
-	}
-	const entry = memoryL1Cache.get(cacheKey);
-	if (!entry) return null;
-	if (entry.expiresAt <= now) {
-		memoryL1Cache.delete(cacheKey);
-		return null;
-	}
-	return { data: entry.data as T, fetchedAt: entry.fetchedAt };
-}
-
-async function writeL1Cache(cacheKey: string, data: unknown, fetchedAt: number, ttlSeconds: number) {
-	if (redis) {
-		await redis.set(`pc:${cacheKey}`, { data, fetchedAt }, { ex: ttlSeconds });
-		return;
-	}
-	if (memoryL1Cache.size > 500) {
-		const oldestKey = memoryL1Cache.keys().next().value;
-		if (oldestKey) memoryL1Cache.delete(oldestKey);
-	}
-	memoryL1Cache.set(cacheKey, { data, fetchedAt, expiresAt: fetchedAt + ttlSeconds * 1000 });
-}
 
 type ProxySuccess<T> = {
 	ok: true;
@@ -214,7 +187,7 @@ export async function proxyEtRequest<T>(
 	);
 
 	if (opts.readL1Cached) {
-		const cached = await readL1Cache<T>(cacheKey, now);
+		const cached = await redis.get<{ data: T; fetchedAt: number }>(`pc:${cacheKey}`);
 		if (cached != null) {
 			return {
 				ok: true,
@@ -280,11 +253,10 @@ export async function proxyEtRequest<T>(
 	if (response.ok && parsedJson != null) {
 		// store in both caches and then return the result
 		if (opts.writeL1Cache) {
-			await writeL1Cache(
-				cacheKey,
-				parsedJson,
-				now,
-				opts.L1ExpiryInSeconds ?? FRESH_CACHE_EXPIRY_IN_S
+			await redis.set(
+				`pc:${cacheKey}`,
+				{ data: parsedJson, fetchedAt: now },
+				{ ex: opts.L1ExpiryInSeconds ?? FRESH_CACHE_EXPIRY_IN_S }
 			);
 		}
 

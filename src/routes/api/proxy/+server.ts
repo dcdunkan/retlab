@@ -40,15 +40,13 @@ export const POST = async (event) => {
 	const verified = await verifyNsToken(authToken);
 	if (verified == null) return error(401, "Unauthorized, could not verify token"); // todo: undo
 
-	if (redis) {
-		const key = `prl:${authToken}`;
-		const [count] = await redis
-			.pipeline()
-			.incr(key)
-			.expire(key, RATE_LIMIT_WINDOW_IN_S, "NX") // NX = only set if not exists
-			.exec();
-		if (count > MAX_REQ_PER_WINDOW) return error(429, "Too many requests within the window");
-	}
+	const key = `prl:${authToken}`;
+	const [count] = await redis
+		.pipeline()
+		.incr(key)
+		.expire(key, RATE_LIMIT_WINDOW_IN_S, "NX") // NX = only set if not exists
+		.exec();
+	if (count > MAX_REQ_PER_WINDOW) return error(429, "Too many requests within the window");
 
 	const parsed = await event.request
 		.json()

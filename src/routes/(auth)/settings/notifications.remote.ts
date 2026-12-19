@@ -60,22 +60,20 @@ async function makeNsRequest<T extends $ZodType, E extends $ZodType = $ZodType<u
 	try {
 		// check inside cache
 		const redisCachedKeysKey = `nskc:${serverUrl}`;
-		const cachedKeys = redis ? await redis.get<PublicKeys>(redisCachedKeysKey) : null;
+		const cachedKeys = await redis.get<PublicKeys>(redisCachedKeysKey);
 		if (cachedKeys != null) {
 			serverKeys = cachedKeys;
 		} else {
 			// fetch fresh keys if missed in cache:
 			const response = await ky.get(urlJoin(serverUrl, "/keys")).json<{ result: PublicKeys }>();
-			if (redis) {
-				await redis.set<PublicKeys>(
-					redisCachedKeysKey,
-					{
-						enc: response.result.enc,
-						sign: response.result.sign
-					},
-					{ ex: 8 * 60 * 60 /* 8 hours (in seconds) */ }
-				);
-			}
+			await redis.set<PublicKeys>(
+				redisCachedKeysKey,
+				{
+					enc: response.result.enc,
+					sign: response.result.sign
+				},
+				{ ex: 8 * 60 * 60 /* 8 hours (in seconds) */ }
+			);
 			serverKeys = response.result;
 		}
 	} catch (err) {
